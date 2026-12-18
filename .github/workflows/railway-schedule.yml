@@ -1,0 +1,60 @@
+
+name: Railway Daily Schedule
+
+on:
+  schedule:
+    - cron: "0 15 * * *"
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  stop:
+    if: github.event.schedule == '0 15 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop Railway
+        env:
+          TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          PROJECT: ${{ secrets.RAILWAY_PROJECT_ID }}
+          ENV: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
+          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl -sS https://backboard.railway.com/graphql/v2 \
+            -H "Project-Access-Token: $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"query\":\"query { deployments(input: {projectId: \\\"$PROJECT\\\", environmentId: \\\"$ENV\\\", serviceId: \\\"$SERVICE\\\"}, first: 10) { edges { node { id status } } } }\"}")
+
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+
+          ID=$(echo "$RESPONSE" | jq -r '[.data.deployments.edges[].node | select(.status == "SUCCESS")][0].id // empty')
+
+          if [ -z "$ID" ]; then
+            echo "稼働中のデプロイがありません"
+            exit 0
+          fi
+
+          curl -sS https://backboard.railway.com/graphql/v2 \
+            -H "Project-Access-Token: $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"query\":\"mutation { deploymentStop(id: \\\"$ID\\\") }\"}" \
+            | jq -e '.errors == null and .data.deploymentStop == true'
+
+  start:
+    if: github.event.schedule == '0 1 * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start Railway
+        env:
+          TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          ENV: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
+          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
+        run: |
+          set -euo pipefail
+
+          curl -sS https://backboard.railway.com/graphql/v2 \
+            -H "Project-Access-Token: $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"query\":\"mutation { serviceInstanceRedeploy(serviceId: \\\"$SERVICE\\\", environmentId: \\\"$ENV\\\") }\"}" \
+            | jq -e '.errors == null'
