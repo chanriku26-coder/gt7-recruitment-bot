@@ -16,45 +16,60 @@ jobs:
       - name: Stop Railway
         env:
           TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
+          PROJECT: ${{ secrets.RAILWAY_PROJECT_ID }}
           ENV: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
+          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
         run: |
           set -euo pipefail
 
-          QUERY='query($serviceId: String!, $environmentId: String!) {
-            serviceInstance(serviceId: $serviceId, environmentId: $environmentId) {
-              latestDeployment { id status }
+          QUERY='query($input: DeploymentListInput!) {
+            deployments(input: $input, first: 1) {
+              edges {
+                node { id status }
+              }
             }
           }'
 
-          BODY=$(jq -n --arg q "$QUERY" --arg s "$SERVICE" --arg e "$ENV" \
-            '{query:$q,variables:{serviceId:$s,environmentId:$e}}')
+          INPUT=$(jq -n \
+            --arg p "$PROJECT" \
+            --arg e "$ENV" \
+            --arg s "$SERVICE" \
+            '{projectId:$p, environmentId:$e, serviceId:$s, status:{successfulOnly:true}}')
 
-          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+          BODY=$(jq -n --arg q "$QUERY" --argjson i "$INPUT" \
+            '{query:$q, variables:{input:$i}}')
+
+          RESPONSE=$(curl -sS --fail-with-body \
+            https://backboard.railway.com/graphql/v2 \
             -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
 
-          ID=$(echo "$RESPONSE" | jq -r '.data.serviceInstance.latestDeployment.id // empty')
+          ID=$(echo "$RESPONSE" | jq -r '.data.deployments.edges[0].node.id // empty')
 
           if [ -z "$ID" ]; then
-            echo "停止対象がありません"
-            exit 1
+            echo "停止対象の稼働中デプロイはありません"
+            exit 0
           fi
 
-          QUERY='mutation($id: String!) { deploymentStop(id: $id) }'
-          BODY=$(jq -n --arg q "$QUERY" --arg id "$ID" \
-            '{query:$q,variables:{id:$id}}')
+          QUERY='mutation($id: String!) {
+            deploymentStop(id: $id)
+          }'
 
-          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+          BODY=$(jq -n --arg q "$QUERY" --arg id "$ID" \
+            '{query:$q, variables:{id:$id}}')
+
+          RESPONSE=$(curl -sS --fail-with-body \
+            https://backboard.railway.com/graphql/v2 \
             -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null and .data.deploymentStop == true'
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
 
   start:
     if: github.event.schedule == '0 1 * * *' || github.event_name == 'workflow_dispatch'
@@ -64,22 +79,30 @@ jobs:
       - name: Start Railway
         env:
           TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
           ENV: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
+          SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
         run: |
           set -euo pipefail
 
           QUERY='mutation($serviceId: String!, $environmentId: String!) {
-            serviceInstanceRedeploy(serviceId: $serviceId, environmentId: $environmentId)
+            serviceInstanceDeployV2(
+              serviceId: $serviceId,
+              environmentId: $environmentId
+            )
           }'
 
-          BODY=$(jq -n --arg q "$QUERY" --arg s "$SERVICE" --arg e "$ENV" \
-            '{query:$q,variables:{serviceId:$s,environmentId:$e}}')
+          BODY=$(jq -n \
+            --arg q "$QUERY" \
+            --arg s "$SERVICE" \
+            --arg e "$ENV" \
+            '{query:$q, variables:{serviceId:$s, environmentId:$e}}')
 
-          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+          RESPONSE=$(curl -sS --fail-with-body \
+            https://backboard.railway.com/graphql/v2 \
             -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null and .data.serviceInstanceRedeploy != null and .data.serviceInstanceRedeploy != false'
+          echo "$RESPONSE" | jq -e \
+            '.errors == null and .data.serviceInstanceDeployV2 != null'
