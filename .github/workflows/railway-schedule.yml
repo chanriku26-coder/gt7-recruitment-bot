@@ -22,22 +22,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          QUERY='query($input: DeploymentListInput!) {
-            deployments(input: $input, first: 1) {
-              edges {
-                node { id status }
-              }
-            }
-          }'
+          QUERY=$(printf 'query { deployments(first: 10, input: { projectId: "%s", environmentId: "%s", serviceId: "%s" }) { edges { node { id status } } } }' "$PROJECT" "$ENV" "$SERVICE")
 
-          INPUT=$(jq -n \
-            --arg p "$PROJECT" \
-            --arg e "$ENV" \
-            --arg s "$SERVICE" \
-            '{projectId:$p, environmentId:$e, serviceId:$s, status:{successfulOnly:true}}')
-
-          BODY=$(jq -n --arg q "$QUERY" --argjson i "$INPUT" \
-            '{query:$q, variables:{input:$i}}')
+          BODY=$(jq -n --arg q "$QUERY" '{query:$q}')
 
           RESPONSE=$(curl -sS --fail-with-body \
             https://backboard.railway.com/graphql/v2 \
@@ -46,20 +33,17 @@ jobs:
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq .if [ -n "$(echo "$RESPONSE" | jq -r '.errors // empty')" ]; then
-  exit 1
-fi
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
 
-          ID=$(echo "$RESPONSE" | jq -r '.data.deployments.edges[0].node.id // empty')
+          ID=$(echo "$RESPONSE" | jq -r \
+            '[.data.deployments.edges[].node | select(.status == "SUCCESS")][0].id // empty')
 
           if [ -z "$ID" ]; then
-            echo "停止対象の稼働中デプロイはありません"
+            echo "停止対象がありません"
             exit 0
           fi
 
-          QUERY='mutation($id: String!) {
-            deploymentStop(id: $id)
-          }'
+          QUERY='mutation($id: String!) { deploymentStop(id: $id) }'
 
           BODY=$(jq -n --arg q "$QUERY" --arg id "$ID" \
             '{query:$q, variables:{id:$id}}')
@@ -71,7 +55,8 @@ fi
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+          echo "$RESPONSE" | jq -e \
+            '.errors == null and .data.deploymentStop == true'
 
   start:
     if: github.event.schedule == '0 1 * * *' || github.event_name == 'workflow_dispatch'
@@ -87,7 +72,7 @@ fi
           set -euo pipefail
 
           QUERY='mutation($serviceId: String!, $environmentId: String!) {
-            serviceInstanceDeployV2(
+            serviceInstanceRedeploy(
               serviceId: $serviceId,
               environmentId: $environmentId
             )
@@ -106,5 +91,6 @@ fi
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e \
-            '.errors == null and .data.serviceInstanceDeployV2 != null'
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+
+          echo "Railwayの起動リクエストを送信しました"
