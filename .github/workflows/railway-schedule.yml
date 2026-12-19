@@ -2,8 +2,8 @@ name: Railway Daily Schedule
 
 on:
   schedule:
-    - cron: "0 15 * * *"
-    - cron: "0 1 * * *"
+    - cron: "0 15 * * *" # 日本時間 0:00 (stop)
+    - cron: "0 1 * * *"  # 日本時間 10:00 (start)
   workflow_dispatch:
     inputs:
       action:
@@ -13,9 +13,10 @@ on:
         options:
           - stop
           - start
+
 jobs:
   stop:
-    if: github.event.schedule == '0 15 * * *'
+    if: github.event.schedule == '0 15 * * *' || (github.event_name == 'workflow_dispatch' && inputs.action == 'stop')
     runs-on: ubuntu-latest
 
     steps:
@@ -71,10 +72,10 @@ jobs:
 
           echo "$RESPONSE" | jq .
           echo "$RESPONSE" | jq -e \
-            '.errors == null and .data.deploymentRemove == true'
+            '.errors == null and .data.deploymentRemove == true' >/dev/null
 
   start:
-  if:github.event.schedule == '0 1 * * *' || github.event.inputs.action == 'start'
+    if: github.event.schedule == '0 1 * * *' || (github.event_name == 'workflow_dispatch' && inputs.action == 'start')
     runs-on: ubuntu-latest
 
     steps:
@@ -107,4 +108,4 @@ jobs:
 
           echo "$RESPONSE" | jq .
           echo "$RESPONSE" | jq -e \
-            '.errors == null and .data.serviceInstanceDeployV2 != null'
+            '.errors == null and .data.serviceInstanceDeployV2 != null' >/dev/null
