@@ -74,7 +74,7 @@ jobs:
             '.errors == null and .data.deploymentRemove == true'
 
   start:
-  if: github.event.schedule == '0 1 * * *' || github.event.inputs.action == 'start'
+  if:github.event.schedule == '0 1 * * *' || github.event.inputs.action == 'start'
     runs-on: ubuntu-latest
 
     steps:
