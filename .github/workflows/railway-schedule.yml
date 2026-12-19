@@ -5,7 +5,14 @@ on:
     - cron: "0 15 * * *"
     - cron: "0 1 * * *"
   workflow_dispatch:
-
+    inputs:
+      action:
+        description: "操作"
+        required: true
+        type: choice
+        options:
+          - stop
+          - start
 jobs:
   stop:
     if: github.event.schedule == '0 15 * * *'
