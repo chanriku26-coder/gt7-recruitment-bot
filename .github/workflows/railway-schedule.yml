@@ -13,10 +13,11 @@ on:
         options:
           - stop
           - start
+          - both
 
 jobs:
   stop:
-    if: github.event.schedule == '0 15 * * *' || (github.event_name == 'workflow_dispatch' && inputs.action == 'stop')
+    if: github.event.schedule == '0 15 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'stop' || inputs.action == 'both'))
     runs-on: ubuntu-latest
 
     steps:
@@ -75,7 +76,8 @@ jobs:
             '.errors == null and .data.deploymentRemove == true' >/dev/null
 
   start:
-    if: github.event.schedule == '0 1 * * *' || (github.event_name == 'workflow_dispatch' && inputs.action == 'start')
+    needs: stop
+    if: always() && (needs.stop.result == 'success' || needs.stop.result == 'skipped') && (github.event.schedule == '0 1 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'start' || inputs.action == 'both')))
     runs-on: ubuntu-latest
 
     steps:
