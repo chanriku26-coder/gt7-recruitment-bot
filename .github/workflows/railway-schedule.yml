@@ -46,14 +46,12 @@ jobs:
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq .if [ -n "$(echo "$RESPONSE" | jq -r '.errors // empty')" ]; then
-  exit 1
-fi
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
 
           ID=$(echo "$RESPONSE" | jq -r '.data.deployments.edges[0].node.id // empty')
 
           if [ -z "$ID" ]; then
-            echo "停止対象の稼働中デプロイはありません"
+            echo "停止対象がありません"
             exit 0
           fi
 
@@ -71,7 +69,8 @@ fi
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+          echo "$RESPONSE" | jq -e \
+            '.errors == null and .data.deploymentStop == true'
 
   start:
     if: github.event.schedule == '0 1 * * *' || github.event_name == 'workflow_dispatch'
@@ -87,7 +86,7 @@ fi
           set -euo pipefail
 
           QUERY='mutation($serviceId: String!, $environmentId: String!) {
-            serviceInstanceDeployV2(
+            serviceInstanceRedeploy(
               serviceId: $serviceId,
               environmentId: $environmentId
             )
@@ -107,4 +106,6 @@ fi
 
           echo "$RESPONSE" | jq .
           echo "$RESPONSE" | jq -e \
-            '.errors == null and .data.serviceInstanceDeployV2 != null'
+            '.errors == null and .data.serviceInstanceRedeploy != null'
+
+
