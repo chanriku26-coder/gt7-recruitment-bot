@@ -1,4 +1,3 @@
-
 name: Railway Daily Schedule
 
 on:
@@ -17,27 +16,23 @@ jobs:
         env:
           TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           PROJECT: ${{ secrets.RAILWAY_PROJECT_ID }}
-          ENV: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
           SERVICE: ${{ secrets.RAILWAY_SERVICE_ID }}
         run: |
           set -euo pipefail
 
           QUERY='query($input: DeploymentListInput!) {
-            deployments(input: $input, first: 1) {
+            deployments(input: $input, first: 10) {
               edges {
                 node { id status }
               }
             }
           }'
 
-          INPUT=$(jq -n \
+          BODY=$(jq -n \
+            --arg q "$QUERY" \
             --arg p "$PROJECT" \
-            --arg e "$ENV" \
             --arg s "$SERVICE" \
-            '{projectId:$p, environmentId:$e, serviceId:$s, status:{successfulOnly:true}}')
-
-          BODY=$(jq -n --arg q "$QUERY" --argjson i "$INPUT" \
-            '{query:$q, variables:{input:$i}}')
+            '{query:$q, variables:{input:{projectId:$p, serviceId:$s}}}')
 
           RESPONSE=$(curl -sS --fail-with-body \
             https://backboard.railway.com/graphql/v2 \
@@ -46,20 +41,17 @@ jobs:
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq .if [ -n "$(echo "$RESPONSE" | jq -r '.errors // empty')" ]; then
-  exit 1
-fi
+          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
 
-          ID=$(echo "$RESPONSE" | jq -r '.data.deployments.edges[0].node.id // empty')
+          ID=$(echo "$RESPONSE" | jq -r \
+            '[.data.deployments.edges[].node | select(.status == "SUCCESS")][0].id // empty')
 
           if [ -z "$ID" ]; then
-            echo "停止対象の稼働中デプロイはありません"
+            echo "停止対象がありません"
             exit 0
           fi
 
-          QUERY='mutation($id: String!) {
-            deploymentStop(id: $id)
-          }'
+          QUERY='mutation($id: String!) { deploymentRemove(id: $id) }'
 
           BODY=$(jq -n --arg q "$QUERY" --arg id "$ID" \
             '{query:$q, variables:{id:$id}}')
@@ -71,7 +63,8 @@ fi
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+          echo "$RESPONSE" | jq -e \
+            '.errors == null and .data.deploymentRemove == true'
 
   start:
     if: github.event.schedule == '0 1 * * *' || github.event_name == 'workflow_dispatch'
