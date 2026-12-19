@@ -21,28 +21,36 @@ jobs:
         run: |
           set -euo pipefail
 
-          RESPONSE=$(curl -sS https://backboard.railway.com/graphql/v2 \
-            -H "Project-Access-Token: $TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "{\"query\":\"query { deployments(input: {projectId: \\\"$PROJECT\\\", environmentId: \\\"$ENV\\\", serviceId: \\\"$SERVICE\\\"}, first: 10) { edges { node { id status } } } }\"}")
+          QUERY="query { deployments(input: {projectId: \"$PROJECT\", environmentId: \"$ENV\", serviceId: \"$SERVICE\"}, first: 10) { edges { node { id status } } } }"
+          BODY=$(jq -n --arg query "$QUERY" '{query: $query}')
 
-          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$BODY")
+
+          echo "$RESPONSE" | jq .
 
           ID=$(echo "$RESPONSE" | jq -r '[.data.deployments.edges[].node | select(.status == "SUCCESS")][0].id // empty')
 
           if [ -z "$ID" ]; then
-            echo "稼働中のデプロイがありません"
+            echo "対象のデプロイがありません"
             exit 0
           fi
 
-          curl -sS https://backboard.railway.com/graphql/v2 \
-            -H "Project-Access-Token: $TOKEN" \
+          QUERY="mutation { deploymentStop(id: \"$ID\") }"
+          BODY=$(jq -n --arg query "$QUERY" '{query: $query}')
+
+          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+            -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"query\":\"mutation { deploymentStop(id: \\\"$ID\\\") }\"}" \
-            | jq -e '.errors == null and .data.deploymentStop == true'
+            -d "$BODY")
+
+          echo "$RESPONSE" | jq .
+          echo "$RESPONSE" | jq -e '.errors == null and .data.deploymentStop == true'
 
   start:
-    if: github.event.schedule == '0 1 * * *'
+    if: github.event.schedule == '0 1 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Start Railway
@@ -53,8 +61,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          curl -sS https://backboard.railway.com/graphql/v2 \
-            -H "Project-Access-Token: $TOKEN" \
+          QUERY="mutation { serviceInstanceRedeploy(serviceId: \"$SERVICE\", environmentId: \"$ENV\") }"
+          BODY=$(jq -n --arg query "$QUERY" '{query: $query}')
+
+          RESPONSE=$(curl -sS --fail-with-body https://backboard.railway.com/graphql/v2 \
+            -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
-            -d "{\"query\":\"mutation { serviceInstanceRedeploy(serviceId: \\\"$SERVICE\\\", environmentId: \\\"$ENV\\\") }\"}" \
-            | jq -e '.errors == null'
+            -d "$BODY")
+
+          echo "$RESPONSE" | jq .
+          echo "$RESPONSE" | jq -e '.errors == null and .data.serviceInstanceRedeploy != null and .data.serviceInstanceRedeploy != false'
