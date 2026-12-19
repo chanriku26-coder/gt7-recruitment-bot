@@ -8,7 +8,7 @@ on:
 
 jobs:
   stop:
-    if: github.event.schedule == '0 15 * * *'
+    if: github.event.schedule == '0 15 * * *' || github.event.inputs.action == 'stop'
     runs-on: ubuntu-latest
 
     steps:
