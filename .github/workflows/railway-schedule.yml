@@ -46,7 +46,9 @@ jobs:
             -d "$BODY")
 
           echo "$RESPONSE" | jq .
-          echo "$RESPONSE" | jq -e '.errors == null' >/dev/null
+          echo "$RESPONSE" | jq .if [ -n "$(echo "$RESPONSE" | jq -r '.errors // empty')" ]; then
+  exit 1
+fi
 
           ID=$(echo "$RESPONSE" | jq -r '.data.deployments.edges[0].node.id // empty')
 
