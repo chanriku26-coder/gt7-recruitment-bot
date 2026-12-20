@@ -2,8 +2,8 @@ name: Railway Daily Schedule
 
 on:
   schedule:
-    - cron: "59 14 * * *" # 日本時間 23:59 停止
-    - cron: "59 0 * * *"  # 日本時間 09:59 起動
+    - cron: "59 14 * * *"
+    - cron: "59 0 * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -18,8 +18,8 @@ on:
 jobs:
   stop:
     if: github.event.schedule == '59 14 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'stop' || inputs.action == 'both'))
-  runs-on: ubuntu-latest
-  steps:
+    runs-on: ubuntu-latest
+    steps:
       - name: Stop Railway
         env:
           TOKEN: ${{ secrets.RAILWAY_TOKEN }}
@@ -76,9 +76,8 @@ jobs:
 
   start:
     needs: stop
-      if: always() && (needs.stop.result == 'success' || needs.stop.result == 'skipped') && (github.event.schedule == '59 0 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'start' || inputs.action == 'both')))
-        runs-on: ubuntu-latest
-
+    if: always() && (needs.stop.result == 'success' || needs.stop.result == 'skipped') && (github.event.schedule == '59 0 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'start' || inputs.action == 'both')))
+    runs-on: ubuntu-latest
     steps:
       - name: Start Railway
         env:
@@ -110,3 +109,4 @@ jobs:
           echo "$RESPONSE" | jq .
           echo "$RESPONSE" | jq -e \
             '.errors == null and .data.serviceInstanceDeployV2 != null' >/dev/null
+          
