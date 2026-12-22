@@ -12,12 +12,17 @@ const {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-  MessageFlags
+  MessageFlags,
+  ChannelType
 } = require('discord.js');
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
 });
+
+// ================================
+// 環境変数
+// ================================
 
 const required = [
   'BOT_TOKEN',
@@ -25,7 +30,9 @@ const required = [
   'GUILD_ID',
   'PANEL_CHANNEL_ID',
   'RECRUIT_CHANNEL_ID',
-  'RECRUIT_ROLE_ID'
+  'RECRUIT_ROLE_ID',
+  'ADMIN_ROLE_ID',
+  'FORUM_CHANNEL_ID'
 ];
 
 for (const key of required) {
@@ -41,7 +48,9 @@ const {
   GUILD_ID,
   PANEL_CHANNEL_ID,
   RECRUIT_CHANNEL_ID,
-  RECRUIT_ROLE_ID
+  RECRUIT_ROLE_ID,
+  ADMIN_ROLE_ID,
+  FORUM_CHANNEL_ID
 } = process.env;
 
 const rest = new REST({ version: '10' }).setToken(BOT_TOKEN);
@@ -51,6 +60,10 @@ const commands = [
     .setName('募集パネル')
     .setDescription('ゲーム募集パネルを設置します')
 ];
+
+// ================================
+// メンテナンス
+// ================================
 
 function isMaintenance() {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -63,8 +76,19 @@ function isMaintenance() {
   const hour = Number(parts.find(p => p.type === 'hour').value);
   const minute = Number(parts.find(p => p.type === 'minute').value);
 
-  return hour === 23 && minute >= 59 || hour < 10;
+  return (hour === 23 && minute >= 59) || hour < 10;
 }
+
+async function sendMaintenance(interaction) {
+  await interaction.reply({
+    content: '現在サーバーメンテナンス中です。\n稼働時間：10:00〜23:59',
+    flags: MessageFlags.Ephemeral
+  });
+}
+
+// ================================
+// パネル
+// ================================
 
 function panelEmbed() {
   return new EmbedBuilder()
@@ -82,6 +106,10 @@ function panelRow() {
   );
 }
 
+// ================================
+// 募集ボタン
+// ================================
+
 function joinRow(count) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -90,6 +118,19 @@ function joinRow(count) {
       .setStyle(ButtonStyle.Primary)
   );
 }
+
+function archiveRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('gt7_archive')
+      .setLabel('📁 アーカイブ')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
+// ================================
+// 募集Embed
+// ================================
 
 function recruitmentEmbed(ownerId, participants = []) {
   const embed = new EmbedBuilder()
@@ -110,12 +151,9 @@ function recruitmentEmbed(ownerId, participants = []) {
   return embed;
 }
 
-async function sendMaintenance(interaction) {
-  await interaction.reply({
-    content: '現在サーバーメンテナンス中です。\n稼働時間：10:00〜23:59',
-    flags: MessageFlags.Ephemeral
-  });
-}
+// ================================
+// 起動
+// ================================
 
 client.once(Events.ClientReady, async () => {
   console.log(`${client.user.tag} 起動しました`);
@@ -132,20 +170,28 @@ client.once(Events.ClientReady, async () => {
   }
 });
 
+// ================================
+// ボタン処理
+// ================================
+
+const archiving = new Set();
+
 client.on(Events.InteractionCreate, async interaction => {
   try {
-    const isTarget =
-      interaction.isChatInputCommand() ||
-      interaction.isButton();
+    if (!interaction.isChatInputCommand() && !interaction.isButton()) {
+      return;
+    }
 
-    if (!isTarget) return;
-
+    // メンテナンス
     if (isMaintenance()) {
       await sendMaintenance(interaction);
       return;
     }
 
+    // ============================
     // パネル設置
+    // ============================
+
     if (
       interaction.isChatInputCommand() &&
       interaction.commandName === '募集パネル'
@@ -170,7 +216,10 @@ client.on(Events.InteractionCreate, async interaction => {
       return;
     }
 
+    // ============================
     // 募集作成
+    // ============================
+
     if (
       interaction.isButton() &&
       interaction.customId === 'gt7_create'
@@ -184,7 +233,10 @@ client.on(Events.InteractionCreate, async interaction => {
       await channel.send({
         content: `-# <@&${RECRUIT_ROLE_ID}>`,
         embeds: [recruitmentEmbed(interaction.user.id)],
-        components: [joinRow(0)],
+        components: [
+          joinRow(0),
+          archiveRow()
+        ],
         allowedMentions: {
           roles: [RECRUIT_ROLE_ID],
           users: [interaction.user.id]
@@ -195,7 +247,10 @@ client.on(Events.InteractionCreate, async interaction => {
       return;
     }
 
+    // ============================
     // 参加・参加解除
+    // ============================
+
     if (
       interaction.isButton() &&
       interaction.customId === 'gt7_join'
@@ -208,9 +263,8 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const ownerMatch = embed.description?.match(/<@!?(\d+)>/);
-      const roleMatch = message.content.match(/<@&(\d+)>/);
 
-      if (!ownerMatch || !roleMatch) {
+      if (!ownerMatch) {
         throw new Error('募集情報を取得できません');
       }
 
@@ -236,9 +290,114 @@ client.on(Events.InteractionCreate, async interaction => {
         embeds: [
           recruitmentEmbed(ownerMatch[1], participants)
         ],
-        components: [joinRow(participants.length)],
         allowedMentions: { parse: [] }
       });
+
+      return;
+    }
+
+    // ============================
+    // アーカイブ
+    // ============================
+
+    if (
+      interaction.isButton() &&
+      interaction.customId === 'gt7_archive'
+    ) {
+      const message = interaction.message;
+      const embed = message.embeds[0];
+
+      if (!embed) {
+        await interaction.reply({
+          content: '募集情報を取得できません。',
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const ownerMatch = embed.description?.match(/<@!?(\d+)>/);
+
+      if (!ownerMatch) {
+        await interaction.reply({
+          content: '募集者情報を取得できません。',
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const ownerId = ownerMatch[1];
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+
+      const isOwner = interaction.user.id === ownerId;
+      const isAdmin = member.roles.cache.has(ADMIN_ROLE_ID);
+
+      if (!isOwner && !isAdmin) {
+        await interaction.reply({
+          content: 'この募集をアーカイブできるのは、募集者本人または管理者のみです。',
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      if (archiving.has(message.id)) {
+        await interaction.reply({
+          content: '現在アーカイブ処理中です。',
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      archiving.add(message.id);
+
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+      try {
+        const forum = await client.channels.fetch(FORUM_CHANNEL_ID);
+
+        if (!forum || forum.type !== ChannelType.GuildForum) {
+          throw new Error('フォーラムチャンネルが見つかりません');
+        }
+
+        const field = embed.fields?.find(f =>
+          f.name.startsWith('参加者')
+        );
+
+        const participants = field?.value || 'まだいません';
+
+        const archiveEmbed = EmbedBuilder.from(embed)
+          .setColor(0x95A5A6)
+          .addFields({
+            name: 'アーカイブ情報',
+            value:
+              `アーカイブ実行者：<@${interaction.user.id}>\n` +
+              `募集ID：${message.id}`
+          });
+
+        await forum.threads.create({
+          name: `ゲーム募集 - ${ownerId}`,
+          message: {
+            embeds: [archiveEmbed],
+            content:
+              `募集者：<@${ownerId}>\n\n` +
+              `参加者：\n${participants}`,
+            allowedMentions: { parse: [] }
+          }
+        });
+
+        // 保存成功後に元投稿を削除
+        await message.delete();
+
+        await interaction.editReply({
+          content: '募集をフォーラムにアーカイブし、元の投稿を削除しました！'
+        });
+
+        console.log(`アーカイブ完了: ${message.id}`);
+
+      } finally {
+        archiving.delete(message.id);
+      }
 
       return;
     }
@@ -251,8 +410,16 @@ client.on(Events.InteractionCreate, async interaction => {
         content: '処理中にエラーが発生しました。',
         flags: MessageFlags.Ephemeral
       }).catch(() => {});
+    } else if (interaction.deferred) {
+      await interaction.editReply({
+        content: '処理中にエラーが発生しました。'
+      }).catch(() => {});
     }
   }
 });
+
+// ================================
+// ログイン
+// ================================
 
 client.login(BOT_TOKEN);
