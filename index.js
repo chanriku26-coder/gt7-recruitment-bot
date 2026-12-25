@@ -57,8 +57,8 @@ const rest = new REST({ version: '10' }).setToken(BOT_TOKEN);
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('募集パネル')
-    .setDescription('ゲーム募集パネルを設置します')
+    .setName('panel')
+    .setDescription('......')
 ];
 
 // ================================
@@ -94,14 +94,14 @@ function panelEmbed() {
   return new EmbedBuilder()
     .setColor(0x3498DB)
     .setTitle('ゲーム募集')
-    .setDescription('下のボタンからゲームメンバーを募集できます！');
+    .setDescription('下のボタンから募集を開始。');
 }
 
 function panelRow() {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('gt7_create')
-      .setLabel('ゲーム募集をする')
+      .setLabel('🎮')
       .setStyle(ButtonStyle.Primary)
   );
 }
@@ -389,9 +389,7 @@ client.on(Events.InteractionCreate, async interaction => {
         // 保存成功後に元投稿を削除
         await message.delete();
 
-        await interaction.editReply({
-          content: '募集をフォーラムにアーカイブし、元の投稿を削除しました！'
-        });
+        await interaction.deleteReply();
 
         console.log(`アーカイブ完了: ${message.id}`);
 
