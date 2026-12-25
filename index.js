@@ -118,7 +118,7 @@ function joinRow(count) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('gt7_join')
-      .setLabel(`いけます！ (${count})`)
+      .setLabel(`いけます！`)
       .setStyle(ButtonStyle.Primary)
   );
 }
