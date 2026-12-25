@@ -55,10 +55,14 @@ const {
 
 const rest = new REST({ version: '10' }).setToken(BOT_TOKEN);
 
+// ================================
+// スラッシュコマンド
+// ================================
+
 const commands = [
   new SlashCommandBuilder()
     .setName('panel')
-    .setDescription('......')
+    .setDescription('募集パネルを設置します')
 ];
 
 // ================================
@@ -152,7 +156,7 @@ function recruitmentEmbed(ownerId, participants = []) {
 }
 
 // ================================
-// 起動
+// 起動・コマンド登録
 // ================================
 
 client.once(Events.ClientReady, async () => {
@@ -182,7 +186,10 @@ client.on(Events.InteractionCreate, async interaction => {
       return;
     }
 
+    // ============================
     // メンテナンス
+    // ============================
+
     if (isMaintenance()) {
       await sendMaintenance(interaction);
       return;
@@ -194,7 +201,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (
       interaction.isChatInputCommand() &&
-      interaction.commandName === '募集パネル'
+      interaction.commandName === 'panel'
     ) {
       await interaction.deferReply({
         flags: MessageFlags.Ephemeral
@@ -212,6 +219,7 @@ client.on(Events.InteractionCreate, async interaction => {
       });
 
       await interaction.deleteReply();
+
       console.log('パネル設置完了');
       return;
     }
@@ -224,6 +232,11 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.isButton() &&
       interaction.customId === 'gt7_create'
     ) {
+      // 先に応答してタイムアウトを防ぐ
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
       const channel = await client.channels.fetch(RECRUIT_CHANNEL_ID);
 
       if (!channel || !channel.isTextBased()) {
@@ -243,7 +256,9 @@ client.on(Events.InteractionCreate, async interaction => {
         }
       });
 
-      await interaction.deferUpdate();
+      // 完了通知は表示しない
+      await interaction.deleteReply();
+
       return;
     }
 
@@ -326,7 +341,10 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const ownerId = ownerMatch[1];
-      const member = await interaction.guild.members.fetch(interaction.user.id);
+
+      const member = await interaction.guild.members.fetch(
+        interaction.user.id
+      );
 
       const isOwner = interaction.user.id === ownerId;
       const isAdmin = member.roles.cache.has(ADMIN_ROLE_ID);
@@ -389,6 +407,7 @@ client.on(Events.InteractionCreate, async interaction => {
         // 保存成功後に元投稿を削除
         await message.delete();
 
+        // 完了通知を削除
         await interaction.deleteReply();
 
         console.log(`アーカイブ完了: ${message.id}`);
